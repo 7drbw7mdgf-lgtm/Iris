@@ -1,3 +1,4 @@
+import { StudioNavigation } from "../components/StudioNavigation";
 import { useCallback, useMemo } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Dataset } from "../../types";
@@ -17,12 +18,19 @@ import { ChartTypePaletteModalProps } from "../modals/ChartTypePaletteModal";
 export function useIrisProps(state: IrisState) {
   const renderGraphPreview = useCallback((graphId: string, compact = false, dataOverride?: Dataset) => {
     const g = state.graphStates[graphId] ?? state.activeGraph;
-    const previewDataset = dataOverride ?? state.dataStates[g.sourceDataTabId || state.firstDataTabId] ?? state.dataset;
+    const source = state.dataStates[g.sourceDataTabId || state.firstDataTabId] ?? state.dataset;
+    const previewDataset = dataOverride && state.appView === "dashboard"
+      ? applyFilters(source, state.dashboard.dashboardFilters.filter(filter => source.columns.includes(filter.col)))
+      : dataOverride ?? source;
+    const inferred = !compact && g.showBottom && g.scriptBacked && !state.renderer.renderError
+      && previewDataset.rows.length > 0 && (g.mode === "python" && !g.pythonImage || g.mode === "ggplot" && !g.ggplotImage);
+    const mode = inferred || (compact && !g.scriptBacked && !g.pythonImage && !g.ggplotImage) ? "live" : g.mode;
     return (
       <PlotPreview
+        key={graphId + mode}
         spec={g.spec}
         dataset={previewDataset}
-        mode={compact && !g.scriptBacked ? "live" : g.mode}
+        mode={mode}
         graphLibrary={g.graphLibrary}
         ggplotImage={g.ggplotImage}
         pythonImage={g.pythonImage}
@@ -30,14 +38,14 @@ export function useIrisProps(state: IrisState) {
         pythonLibrary={g.graphLibrary === "matplotlib" || g.graphLibrary === "seaborn" ? g.graphLibrary : null}
         patch={(p) => state.patch(p, graphId)}
         compact={compact}
+        onDataFilter={compact && state.appView === "dashboard" ? state.dashboard.toggleDashboardFilter : undefined}
         artistRegions={!compact ? state.renderer.pythonArtists[graphId] ?? [] : []}
         selectedArtistKey={state.renderer.selectedPythonArtist?.graphId === graphId ? state.renderer.selectedPythonArtist.key : null}
         hoveredArtistKey={graphId === state.activeGraphId ? state.renderer.hoveredPythonArtistKey : null}
         onHoverArtist={!compact ? state.renderer.setHoveredPythonArtistKey : undefined}
         onSelectArtist={!compact ? (key) => state.renderer.setSelectedPythonArtist({ graphId, key }) : undefined}
         componentColors={g.componentColors}
-        selectedComponentKey={g.selectedComponent?.key ?? null}
-        onSelectComponent={(selection) => state.updateGraph(graphId, { selectedComponent: selection })}
+        selectedComponentKey={null}
         linkedFeature={state.graphCtrl.codeFigureLinking && graphId === state.activeGraphId ? state.graphCtrl.linkedCodeFeature : null}
         onHoverFeature={state.graphCtrl.codeFigureLinking && graphId === state.activeGraphId ? state.graphCtrl.setLinkedCodeFeature : undefined}
         renderError={graphId === state.activeGraphId ? state.renderer.renderError : null}
@@ -45,7 +53,7 @@ export function useIrisProps(state: IrisState) {
         onResetCode={() => (state.isRLibrary ? state.graphCtrl.resetRCode() : state.graphCtrl.resetPythonCode())}
       />
     );
-  }, [state.graphStates, state.activeGraph, state.dataStates, state.firstDataTabId, state.dataset, state.renderer, state.activeGraphId, state.isRLibrary, state.graphCtrl, state.patch, state.updateGraph]);
+  }, [state.appView, state.dashboard.dashboardFilters, state.graphStates, state.activeGraph, state.dataStates, state.firstDataTabId, state.dataset, state.renderer, state.activeGraphId, state.isRLibrary, state.graphCtrl, state.patch, state.updateGraph]);
 
   const renderLiveSplitPreview = useCallback((graphId: string, panels: LiveSplitPanel[]) => (
     <LiveSplitPreview
@@ -94,13 +102,8 @@ export function useIrisProps(state: IrisState) {
     activeTab: state.activeTab,
     appView: state.appView,
     setAppView: state.setAppView,
-    sourceDataTabId: state.sourceDataTabId,
-    firstDataTabId: state.firstDataTabId,
-    setActiveTabId: state.setActiveTabId,
-    setRailSheetFilter: state.setRailSheetFilter,
-    activeGraphId: state.activeGraphId,
+    navigation: <StudioNavigation state={state} />,
     activeGraph: state.activeGraph,
-    updateGraph: state.updateGraph,
     isPythonLibrary: state.isPythonLibrary,
     isRLibrary: state.isRLibrary,
     isPlotlyLibrary: state.isPlotlyLibrary,
@@ -116,7 +119,7 @@ export function useIrisProps(state: IrisState) {
     codeFigureLinking: state.graphCtrl.codeFigureLinking,
     setCodeFigureLinking: state.graphCtrl.setCodeFigureLinking,
     setLinkedCodeFeature: state.graphCtrl.setLinkedCodeFeature,
-    canExportSelected: Boolean(state.activeGraph.ggplotImage || state.activeGraph.pythonImage || state.isPlotlyLibrary),
+    canExportSelected: Boolean(state.activeGraphDataset.rows.length || state.activeGraph.scriptBacked),
     openExportDialog: state.exportFig.openExportDialog,
     beginDashboardExportSelection: state.dashExport.beginDashboardExportSelection,
     renderError: state.renderer.renderError,
@@ -133,7 +136,8 @@ export function useIrisProps(state: IrisState) {
   };
 
   const leftRailProps: LeftRailProps = {
-    dataset: state.dataset,
+    dataStates: state.dataStates,
+    dataset: state.activeDataset,
     workspaceTabs: state.workspaceTabs,
     activeTabId: state.activeTabId,
     setActiveTabId: state.setActiveTabId,
@@ -201,7 +205,9 @@ export function useIrisProps(state: IrisState) {
     createGraphFromColumns: (tabId, x, y) => state.graphCtrl.createGraphFromColumns(tabId, x, y),
     assignColumnToShelf: (col, shelf) => state.graphCtrl.assignColumnToShelf(col, shelf),
     onStatsResult: (res) => {
-      state.setStatsResults((r) => [res, ...r]);
+      const result = { ...res, sourceDataTabId: state.activeDataTabId, statsTabId: state.activeTabId,
+        id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+      state.setStatsResults((r) => [result, ...r]);
       state.notify(`Saved stats result: ${res.title}`);
     },
     addAssetToDashboard: state.dashboard.addAssetToDashboard,
@@ -228,12 +234,12 @@ export function useIrisProps(state: IrisState) {
       alignDashboardYAxes: state.dashboard.alignDashboardYAxes,
       autoLetterDashboardPanels: state.dashboard.autoLetterDashboardPanels,
       setSaveProjectDialogOpen: state.persistence.setSaveProjectDialogOpen,
-      createDashboardAsset: () => {},
+      createDashboardAsset: () => state.addTab("asset"),
       addGraphToDashboard: state.dashboard.addGraphToDashboard,
       activeGraphId: state.activeGraphId,
       addTextToDashboard: state.dashboard.addTextToDashboard,
       addLetterToDashboard: state.dashboard.addLetterToDashboard,
-      dashboardFilterFields: state.dataset.columns,
+      dashboardFilterFields: state.dataset.columns.filter(c => state.dataset.types[c] === "categorical"),
       filterValuesFor: state.dashboard.filterValuesFor,
       toggleDashboardFilter: state.dashboard.toggleDashboardFilter,
       dashboardFilters: state.dashboard.dashboardFilters,
@@ -256,7 +262,15 @@ export function useIrisProps(state: IrisState) {
       setDashboardExportSelecting: state.dashExport.setDashboardExportSelecting,
       addDroppedDashboardFiles: state.dashboard.addDroppedDashboardFiles,
       dashboardDropPayload: state.dashboard.dashboardDropPayload,
-      zoom: state.dashboard.dashboardZoom,
+      dashboardZoom: state.dashboard.dashboardZoom,
+      workspaceTabs: state.workspaceTabs,
+      notify: state.notify,
+      setAppView: state.setAppView,
+      setDashboardItems: state.dashboard.setDashboardItems,
+      renderAssetMiniPreview: (assetId: string, ds: Dataset) => (
+        <div className="studio-collection">{state.assets.assetStates[assetId]?.graphIds.map(id =>
+          <div key={id}>{renderGraphPreview(id, true, ds)}</div>)}</div>
+      ),
       moveDashboardItem: state.dashboard.moveDashboardItem,
       resizeDashboardItem: state.dashboard.resizeDashboardItem,
       updateDashboardItem: state.dashboard.updateDashboardItem,
@@ -302,7 +316,7 @@ export function useIrisProps(state: IrisState) {
     exportDialog: state.exportFig.exportDialog,
     setExportDialog: state.exportFig.setExportDialog,
     activeGraph: state.activeGraph,
-    dataset: state.dataset,
+    dataset: state.activeGraphDataset,
     isPlotlyLibrary: state.isPlotlyLibrary,
     renderExportPreview: state.exportFig.renderExportPreview,
     confirmExportFigure: state.exportFig.confirmExportFigure,

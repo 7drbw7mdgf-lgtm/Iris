@@ -1,3 +1,4 @@
+import { suggestAnalysis } from "../figureTools";
 import React from "react";
 import { Dataset, PlotSpec } from "../../types";
 import {
@@ -166,7 +167,9 @@ export function WorkspaceMainView(props: WorkspaceMainViewProps) {
             collapsed={false}
             showAllRows
             showFields
-            linkedGraphs={[]}
+            key={activeTab.id}
+            linkedGraphs={graphTabs.filter(tab => (graphStates[tab.id]?.sourceDataTabId || dataTabs[0]?.id) === activeTab.id)
+              .map(tab => ({ ...tab, chartType: graphStates[tab.id]?.spec.graphType }))}
             activeGraphId={activeGraphId}
             onOpenGraph={(graphId) => {
               setActiveTabId(graphId);
@@ -174,12 +177,13 @@ export function WorkspaceMainView(props: WorkspaceMainViewProps) {
               setRailSheetFilter("graph");
             }}
             onCreateGraphFromColumns={(xCol, yCol) => createGraphFromColumns(activeTab.id, xCol, yCol)}
-            onAssignColumnToShelf={(col, shelf) => assignColumnToShelf(col, shelf)}
+            onAssignColumnToShelf={activeTab.id === sourceDataTabId ? assignColumnToShelf : undefined}
           />
         </div>
       ) : activeTab?.type === "stats" ? (
         <div className="top-view-panel">
-          <StatsToolkit dataset={activeDataset} onResult={onStatsResult} />
+          <StatsToolkit key={activeTab.id} dataset={activeDataset} onResult={onStatsResult}
+            suggestion={activeDataset === activeGraphDataset ? suggestAnalysis(activeGraph.spec, activeDataset) : null} />
         </div>
       ) : activeTab?.type === "asset" && activeAsset ? (
         <AssetBuilderView

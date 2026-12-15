@@ -9,7 +9,7 @@ import {
   CLOSED_DASHBOARD_EXPORT_DIALOG,
 } from "../types";
 import {
-  safeFileName,
+  safeFileName, isTauriRuntime, downloadBase64,
   dataUrlToBase64,
   makeDashboardPdfBase64,
   captureDashboardArea,
@@ -91,7 +91,8 @@ export function useDashboardExport(props: UseDashboardExportProps) {
 
   const confirmDashboardExport = async () => {
     if (!dashboardExportDialog.rect || !dashboardExportDialog.previewData || dashboardExportDialog.error) return;
-    const path = await save({
+    const defaultName = safeFileName(dataset.name, "dashboard") + "." + dashboardExportDialog.format;
+    const path = !isTauriRuntime() ? defaultName : await save({
       title: "Export dashboard area",
       defaultPath: `${safeFileName(dataset.name || "dashboard", "dashboard")}.${dashboardExportDialog.format}`,
       filters: [
@@ -109,11 +110,13 @@ export function useDashboardExport(props: UseDashboardExportProps) {
         targetFormat === "pdf"
           ? makeDashboardPdfBase64(capture.jpegDataUrl, capture.width, capture.height)
           : dataUrlToBase64(capture.pngDataUrl);
-      const written = await writeBase64File(path, data);
-      if (!written.success) throw new Error(written.error || "Could not save dashboard export.");
+      if (isTauriRuntime()) {
+        const written = await writeBase64File(path, data);
+        if (!written.success) throw new Error(written.error || "Could not save dashboard export.");
+      } else downloadBase64(path, data, targetFormat);
       setDashboardExportDialog(CLOSED_DASHBOARD_EXPORT_DIALOG);
       setDashboardExportSelection(null);
-      showExportSuccess?.(path);
+      if (isTauriRuntime()) showExportSuccess?.(path);
     } catch (e) {
       setDashboardExportDialog((d) => ({ ...d, busy: false, error: String(e) }));
     }

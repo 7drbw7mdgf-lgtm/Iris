@@ -28,7 +28,7 @@ function Shelf({ spec, patch, dataset, field, label, hint }: Props & { field: Fi
     e.preventDefault();
     setOver(false);
     const col = e.dataTransfer.getData("text/column") || e.dataTransfer.getData("text/plain");
-    if (col) patch({ [field]: col } as Partial<PlotSpec>);
+    if (dataset.columns.includes(col)) patch({ [field]: col } as Partial<PlotSpec>);
   };
 
   return (

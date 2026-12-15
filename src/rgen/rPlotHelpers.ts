@@ -103,7 +103,8 @@ export function labsLine(spec: PlotSpec, opts: { yLabel?: string } = {}): string
   if (spec.showAxisLabels === false) {
     labs.push("x = NULL");
   } else {
-    labs.push(`x = ${rstr(spec.xLabel || spec.xVar)}`);
+    const field = ["box", "violin"].includes(spec.graphType) && spec.groupVar || spec.xVar;
+    labs.push(`x = ${rstr(spec.xLabel || field)}`);
   }
   const histY = spec.histNorm === "density" ? "density" : spec.histNorm === "percent" ? "percent" : "count";
   const yl = opts.yLabel ?? (spec.graphType === "histogram" ? histY : spec.graphType === "density" ? "density" : spec.graphType === "ridgeline" ? spec.groupVar || "density" : spec.graphType === "ecdf" ? "cumulative probability" : spec.graphType === "rug" ? "" : spec.graphType === "volcano" ? `-log10(${spec.yLabel || spec.yVar})` : spec.yLabel || spec.yVar);

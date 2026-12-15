@@ -90,6 +90,7 @@ export function normalizeGraphState(graph: Partial<GraphState> | undefined, ds: 
     ...defaults,
     ...raw,
     spec: { ...defaults.spec, ...rawSpec },
+    captionOverride: typeof raw.captionOverride === 'string' ? raw.captionOverride : undefined,
     sourceDataTabId: typeof raw.sourceDataTabId === "string" ? raw.sourceDataTabId : null,
     scriptBacked: raw.scriptBacked ?? Boolean(raw.pythonCodeDirty || raw.rCodeDirty),
     mode: raw.mode === "ggplot" || raw.mode === "python" || raw.mode === "live" ? raw.mode : defaults.mode,
@@ -172,7 +173,7 @@ export function makeGraphState(ds: Dataset, overrides: Partial<GraphState> = {})
     rCode: overrides.rCode ?? generateR(spec, ds, rLibraries.split(/[\s,]+/).filter(Boolean)),
     rCodeDirty: overrides.rCodeDirty ?? false,
     loadedRScriptName: overrides.loadedRScriptName ?? null,
-    showBottom: overrides.showBottom ?? true,
+    showBottom: overrides.showBottom ?? false,
   };
 }
 

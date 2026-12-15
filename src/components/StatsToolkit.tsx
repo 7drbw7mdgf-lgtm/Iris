@@ -9,6 +9,8 @@ import { StatsMetricCallout } from "./stats/StatsMetricCallout";
 import { groupedTools, toolIcon, numLabel, isOptionalGroup } from "./stats/statsHelpers";
 
 export interface StatsToolkitResult {
+  sourceDataTabId?: string;
+  stale?: boolean;
   title: string;
   tool: StatTool;
   datasetName: string;
@@ -17,7 +19,7 @@ export interface StatsToolkitResult {
   code: string;
 }
 
-export default function StatsToolkit({ dataset, onResult }: { dataset: Dataset; onResult?: (result: StatsToolkitResult) => void }) {
+export default function StatsToolkit({ dataset, onResult, suggestion }: { suggestion?: Partial<ToolkitConfig> | null; dataset: Dataset; onResult?: (result: StatsToolkitResult) => void }) {
   const numeric = dataset.columns.filter((c) => dataset.types[c] === "numeric");
   const categorical = dataset.columns.filter((c) => dataset.types[c] === "categorical");
   const all = dataset.columns;
@@ -65,24 +67,34 @@ export default function StatsToolkit({ dataset, onResult }: { dataset: Dataset; 
     setOut("");
     let output = "";
     let executedCode = code;
+    let succeeded = false;
     try {
       if (cfg.engine === "r") {
         const r = await runRScript(code);
+        succeeded = r.success;
         output = (r.stdout || "") + (r.stderr ? "\n[stderr]\n" + r.stderr : "") + (!r.success ? "\n[R exited non-zero]" : "");
         if (!r.success && /Rscript not found|Failed to launch Rscript|No such file|not found/i.test(output)) {
           const fallbackCode = generateToolkitPython({ ...cfg, engine: "python" }, dataset);
           const py = await runPythonScript(fallbackCode);
+          succeeded = py.success;
           executedCode = fallbackCode;
           output = `[R unavailable; automatically ran with Python Engine]\n\n${(py.stdout || "") + (py.stderr ? "\n[stderr]\n" + py.stderr : "") + (!py.success ? "\n[Python exited non-zero]" : "")}`;
         }
       } else {
         const py = await runPythonScript(code);
+        succeeded = py.success;
         output = (py.stdout || "") + (py.stderr ? "\n[stderr]\n" + py.stderr : "") + (!py.success ? "\n[Python exited non-zero]" : "");
       }
     } catch (error) {
       if (cfg.engine === "r") {
         const fallbackCode = generateToolkitPython({ ...cfg, engine: "python" }, dataset);
-        const py = await runPythonScript(fallbackCode);
+        const py = await runPythonScript(fallbackCode).catch(() => null);
+        if (!py) {
+          setOut(error instanceof Error ? error.message : String(error));
+          setBusy(false);
+          return;
+        }
+        succeeded = py.success;
         executedCode = fallbackCode;
         const reason = error instanceof Error ? error.message : String(error);
         output = `[R unavailable; automatically ran with Python Engine]\n${reason}\n\n${(py.stdout || "") + (py.stderr ? "\n[stderr]\n" + py.stderr : "") + (!py.success ? "\n[Python exited non-zero]" : "")}`;
@@ -92,7 +104,7 @@ export default function StatsToolkit({ dataset, onResult }: { dataset: Dataset; 
     }
     try {
       setOut(output);
-      onResult?.({
+      if (succeeded) onResult?.({
         title: meta.label,
         tool: cfg.tool,
         datasetName: dataset.name || "Dataset",
@@ -168,7 +180,10 @@ export default function StatsToolkit({ dataset, onResult }: { dataset: Dataset; 
         <div>
           <div className="view-eyebrow">Analysis</div>
           <h2>Statistics workspace</h2>
-          <p>Drag fields into the analysis slots, choose your execution engine, and run the test.</p>
+          {suggestion?.tool ? <button className="btn small" onClick={() => set(suggestion)}
+            title="Check study design and test assumptions before running">
+            Suggested for figure · {toolMeta(suggestion.tool).label}
+          </button> : <p>Choose a test and assign fields to the analysis slots.</p>}
         </div>
         
         {/* Engine Picker (R vs Python) */}

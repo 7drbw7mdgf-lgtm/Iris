@@ -26,12 +26,12 @@ import {
   normalizeGraphState,
   makeGraphState,
   fitSpecToDataset,
-  selectedPreviewMode,
 } from "../graphStateUtils";
 import { generateR } from "../../rgen";
 
 export interface UseProjectPersistenceProps {
   dataset: Dataset;
+  activeDataTabId: string;
   setDataset: React.Dispatch<React.SetStateAction<Dataset>>;
   dataStates: Record<string, Dataset>;
   setDataStates: React.Dispatch<React.SetStateAction<Record<string, Dataset>>>;
@@ -99,10 +99,32 @@ export function useProjectPersistence(props: UseProjectPersistenceProps) {
 
   const activeTab = workspaceTabs.find((t) => t.id === activeTabId) ?? workspaceTabs[0];
   const firstDataTabId = workspaceTabs.find((t) => t.type === "data")?.id ?? "data-1";
-  const activeDataTabId = activeTab?.type === "data" ? activeTab.id : firstDataTabId;
+  const { activeDataTabId } = props;
+  useEffect(() => {
+    setUndoStack([]);
+    setRedoStack([]);
+  }, [activeDataTabId]);
 
   const showExportSuccess = (path: string) => {
     setExportSuccess({ open: true, path });
+  };
+
+  const invalidateResults = (id: string) => {
+    setStatsResults(results => results.map(r => r.sourceDataTabId === id ? { ...r, stale: true } : r));
+  };
+
+  const replaceRows = (id: string, next: Dataset) => {
+    setDataStates(states => ({ ...states, [id]: next }));
+    setDataset(next);
+    const previous = dataStates[id] ?? dataset;
+    if (next.rows === previous.rows && next.columns === previous.columns && next.types === previous.types) return;
+    invalidateResults(id);
+    // Point indices and pairwise results belong to the previous rows.
+    setGraphStates(states => Object.fromEntries(Object.entries(states).map(([key, g]) => {
+      if ((g.sourceDataTabId || firstDataTabId) !== id) return [key, g];
+      return [key, { ...g, spec: { ...g.spec, comparisons: [] }, componentColors: {}, selectedComponent: null,
+        ...(!g.scriptBacked && { ggplotImage: null, pythonImage: null, mode: "live" as const }) }];
+    })));
   };
 
   const editDataset = (next: Dataset) => {
@@ -110,8 +132,7 @@ export function useProjectPersistence(props: UseProjectPersistenceProps) {
     const current = dataStates[targetDataTabId] ?? dataset;
     setUndoStack((s) => [...s, current].slice(-100));
     setRedoStack([]);
-    setDataStates((states) => ({ ...states, [targetDataTabId]: next }));
-    setDataset(next);
+    replaceRows(targetDataTabId, next);
   };
 
   const undoData = () => {
@@ -119,8 +140,7 @@ export function useProjectPersistence(props: UseProjectPersistenceProps) {
     const previous = undoStack[undoStack.length - 1];
     setUndoStack((stack) => stack.slice(0, stack.length - 1));
     setRedoStack((stack) => [...stack, dataset]);
-    setDataset(previous);
-    setDataStates((states) => ({ ...states, [activeDataTabId]: previous }));
+    replaceRows(activeDataTabId, previous);
   };
 
   const redoData = () => {
@@ -128,8 +148,7 @@ export function useProjectPersistence(props: UseProjectPersistenceProps) {
     const next = redoStack[redoStack.length - 1];
     setRedoStack((stack) => stack.slice(0, stack.length - 1));
     setUndoStack((stack) => [...stack, dataset]);
-    setDataset(next);
-    setDataStates((states) => ({ ...states, [activeDataTabId]: next }));
+    replaceRows(activeDataTabId, next);
   };
 
   const makeProject = (): IrisProject => ({
@@ -227,6 +246,7 @@ export function useProjectPersistence(props: UseProjectPersistenceProps) {
 
   const loadDataset = (ds: Dataset) => {
     const targetDataTabId = activeTab?.type === "data" ? activeTab.id : activeDataTabId;
+    invalidateResults(targetDataTabId);
     setDataset(ds);
     setDataStates((states) => ({ ...states, [targetDataTabId]: ds }));
     setGraphStates((states) => {
@@ -238,7 +258,7 @@ export function useProjectPersistence(props: UseProjectPersistenceProps) {
           next[id] = previous;
           continue;
         }
-        const spec = fitSpecToDataset(previous.spec, ds);
+        const spec = { ...fitSpecToDataset(previous.spec, ds), comparisons: [], notes: [] };
         if (previous.scriptBacked) {
           next[id] = {
             ...previous,
@@ -253,7 +273,8 @@ export function useProjectPersistence(props: UseProjectPersistenceProps) {
           ...previous,
           sourceDataTabId: targetDataTabId,
           spec,
-          mode: selectedPreviewMode(previous.graphLibrary),
+          mode: "live",
+          componentColors: {}, selectedComponent: null,
           ggplotImage: null,
           pythonImage: null,
           pythonCodeOverride: "",
@@ -282,6 +303,7 @@ export function useProjectPersistence(props: UseProjectPersistenceProps) {
       )
     )
       return;
+    invalidateResults(activeDataTabId);
     setDataset(EMPTY_DATASET);
     setDataStates((states) => ({ ...states, [activeDataTabId]: EMPTY_DATASET }));
     setGraphStates((states) => {

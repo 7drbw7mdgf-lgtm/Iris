@@ -1,9 +1,42 @@
+import { memo } from "react";
+import { markColor } from "../../plotlyGen/plotlyStyleHelpers";
+import { ChartTypeMiniIcon } from "../../components/ChartThumbnails";
 import { Dataset } from "../../types";
 import { WorkspaceTab, TabType, AppView, GraphState } from "../types";
 import { ProjectAssetsRail, ProjectAssetsRailProps } from "./ProjectAssetsRail";
 import { computeSparklineBins, graphTypeLabel, sheetInitial } from "../graphMetaUtils";
 
+const FigureThumbnail = memo(function FigureThumbnail({ graph, data }: { graph: GraphState; data?: Dataset }) {
+  const { spec } = graph;
+  const image = graph.mode === "ggplot" ? graph.ggplotImage : graph.mode === "python" ? graph.pythonImage : null;
+  if (image) return <img src={"data:image/png;base64," + image} draggable={false} alt="" />;
+  const icon = <ChartTypeMiniIcon type={spec.graphType} />;
+  if (graph.scriptBacked || !data || spec.graphType !== "scatter" || data.types[spec.xVar] !== "numeric"
+    || data.types[spec.yVar] !== "numeric") return icon;
+  const groups = new Map<string, number>();
+  const marks = [];
+  // Bound the work for large tables. Sample across the whole sheet so later groups remain visible.
+  for (let i = 0; i < data.rows.length; i += Math.ceil(data.rows.length / 96)) {
+    const row = data.rows[i];
+    const x = row[spec.xVar], y = row[spec.yVar];
+    if (x == null || y == null || !Number.isFinite(+x) || !Number.isFinite(+y)) continue;
+    const group = String(row[spec.groupVar] ?? "");
+    if (!groups.has(group)) groups.set(group, groups.size);
+    marks.push({ x: +x, y: +y, color: markColor(spec, groups.get(group)!) });
+  }
+  if (!marks.length) return icon;
+  const normalise = (values: number[]) => {
+    const lo = Math.min(...values), span = Math.max(...values) - lo;
+    return (value: number) => span ? (value - lo) / span : 0.5;
+  };
+  const x = normalise(marks.map(m => m.x)), y = normalise(marks.map(m => m.y));
+  return <svg viewBox="0 0 32 26" aria-hidden="true">
+    {marks.map((m, i) => <circle key={i} cx={2 + x(m.x) * 28} cy={24 - y(m.y) * 22} r="1.1" fill={m.color} />)}
+  </svg>;
+});
+
 export interface LeftRailProps {
+  dataStates: Record<string, Dataset>;
   dataset: Dataset;
   workspaceTabs: WorkspaceTab[];
   activeTabId: string;
@@ -86,7 +119,10 @@ export function LeftRail(props: LeftRailProps) {
       aria-label={tab.title}
     >
       <span className="rail-tab-kind-wrap">
-        <span className={`tab-kind ${tab.type}`} data-letter={sheetInitial(tab.title, tab.type)} aria-hidden="true" />
+        {tab.type === "graph" && graphStates[tab.id] ?
+          <span className="studio-thumbnail"><FigureThumbnail graph={graphStates[tab.id]}
+            data={props.dataStates[graphStates[tab.id].sourceDataTabId || workspaceTabs.find(t => t.type === "data")?.id || ""]} /></span> :
+          <span className={`tab-kind ${tab.type}`} data-letter={sheetInitial(tab.title, tab.type)} aria-hidden="true" />}
         {workspaceTabs.length > 1 && (
           <button
             className="rail-tab-delete"

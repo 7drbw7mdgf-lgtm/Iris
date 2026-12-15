@@ -18,6 +18,8 @@ import type {
 } from "./graphTypes";
 
 export interface PlotSpec {
+  notes?: { text: string; x: number; y: number }[];
+  comparisons?: { left: string; right: string; p: number }[];
   graphType: GraphType;
   xVar: string;
   yVar: string;

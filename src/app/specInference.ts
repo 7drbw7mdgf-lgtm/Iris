@@ -124,9 +124,13 @@ export function inferSpecFromCode(code: string, ds: Dataset): Partial<PlotSpec> 
     codeValueForKey(aesBody, "fill"),
   ];
   const sizeCandidates = [codeValueForKey(code, "size"), codeValueForKey(aesBody, "size")];
-  const titleMatch =
-    code.match(/(?:title|labs\s*\([^)]*title)\s*=\s*["']([^"']+)["']/i) ||
-    code.match(/ggtitle\s*\(\s*["']([^"']+)["']/i);
+  const titles = [...code.matchAll(/(?:\btitle\s*=|\b(?:ggtitle|set_title|title)\s*\()\s*["']([^"']*)["']/gi)];
+  const titleMatch = titles[titles.length - 1];
+  for (const axis of ["x", "y"] as const) {
+    const label = new RegExp(String.raw`(?:\b${axis}axis_title\s*=|\b(?:set_)?${axis}label\s*\()\s*["']([^"']*)["']`, "gi");
+    const matches = [...code.matchAll(label)];
+    if (matches.length) inferred[axis === "x" ? "xLabel" : "yLabel"] = matches[matches.length - 1][1];
+  }
 
   const xVar = firstExistingColumn(ds, xCandidates);
   const yVar = firstExistingColumn(ds, yCandidates);
@@ -145,6 +149,6 @@ export function inferSpecFromCode(code: string, ds: Dataset): Partial<PlotSpec> 
     inferred.stat = "regression";
   if (/\b(?:axhline|geom_hline|add_hline)\b/i.test(code) && /\b(?:mean|average|avg)\b/i.test(code))
     inferred.stat = "average";
-  if (titleMatch?.[1]) inferred.title = titleMatch[1];
+  if (titleMatch) inferred.title = titleMatch[1];
   return inferred;
 }

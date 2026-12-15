@@ -116,9 +116,9 @@ export function FloatingToolbar({
         type="button"
         className="toolbar-btn copy-btn"
         onClick={copyHighResImage}
-        title="Copy 300 DPI high-resolution image to clipboard"
+        title="Copy high-resolution image to clipboard"
       >
-        <span className="btn-icon">📋</span> Copy 300 DPI
+        <span className="btn-icon">📋</span> Copy image
       </button>
     </div>
   );

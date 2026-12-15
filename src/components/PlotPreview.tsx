@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { highlightMarks, relayoutNotes } from "../app/figureTools";
+import { StudioContext } from "../app/studioSelection";
+import { useContext, useEffect, useRef, useState } from "react";
 import Plotly from "plotly.js-dist-min";
 import { Dataset, PlotSpec, type FriendlyRenderIssue } from "../types";
 import { buildFigure } from "../plotlyGen";
@@ -8,7 +10,7 @@ import {
   traceKey,
   libraryStyle,
   cloneAndApplyComponentColors,
-  type GraphComponentSelection,
+
 } from "./plotPreview/plotPreviewHelpers";
 import {
   QuickThemeChips,
@@ -33,7 +35,7 @@ interface Props {
   onDataFilter?: (col: string, value: string) => void;
   componentColors?: Record<string, string>;
   selectedComponentKey?: string | null;
-  onSelectComponent?: (selection: GraphComponentSelection) => void;
+
   linkedFeature?: string | null;
   onHoverFeature?: (feature: string | null) => void;
   artistRegions?: PythonArtist[];
@@ -60,7 +62,7 @@ export default function PlotPreview({
   onDataFilter,
   componentColors = {},
   selectedComponentKey = null,
-  onSelectComponent,
+
   linkedFeature = null,
   onHoverFeature,
   artistRegions = [],
@@ -79,8 +81,9 @@ export default function PlotPreview({
   patchRef.current = patch;
   const filterRef = useRef(onDataFilter);
   filterRef.current = onDataFilter;
-  const selectComponentRef = useRef(onSelectComponent);
-  selectComponentRef.current = onSelectComponent;
+  const studio = useContext(StudioContext);
+  const selectComponentRef = useRef(studio.selectMark);
+  selectComponentRef.current = studio.selectMark;
 
   const {
     zoom,
@@ -130,18 +133,20 @@ export default function PlotPreview({
       const { data, layout } = buildFigure(spec, dataset);
       const libraryFigure = libraryStyle(data, layout, graphLibrary, spec);
       const styledData = cloneAndApplyComponentColors(libraryFigure.data, componentColors, selectedComponentKey);
+      if (!compact) highlightMarks(styledData, studio.selectedKeys);
       setLiveError(null);
       Plotly.react(el, styledData, libraryFigure.layout, {
         responsive: true,
-        scrollZoom: !compact,
+        scrollZoom: false,
+        displayModeBar: compact ? false : "hover",
         displaylogo: false,
         edits: {
-          legendPosition: true,
+          legendPosition: !compact,
           legendText: false,
-          titleText: true,
-          axisTitleText: true,
-          annotationPosition: true,
-          annotationText: true,
+          titleText: !compact,
+          axisTitleText: !compact,
+          annotationPosition: !compact,
+          annotationText: !compact,
         },
         modeBarButtonsToRemove: ["lasso2d", "select2d"],
       } as any)
@@ -162,15 +167,18 @@ export default function PlotPreview({
       const p: Partial<PlotSpec> = {};
       if (ev["legend.x"] !== undefined) p.legendX = ev["legend.x"];
       if (ev["legend.y"] !== undefined) p.legendY = ev["legend.y"];
+      if (ev["title.subtitle.text"] !== undefined) p.subtitle = ev["title.subtitle.text"];
       if (ev["title.text"] !== undefined) p.title = ev["title.text"];
       if (ev["xaxis.title.text"] !== undefined) p.xLabel = ev["xaxis.title.text"];
       if (ev["yaxis.title.text"] !== undefined) p.yLabel = ev["yaxis.title.text"];
+      const notes = relayoutNotes(spec, ev, (el as any).layout?.annotations ?? []);
+      if (notes) p.notes = notes;
       if (Object.keys(p).length) patchRef.current(p);
     });
     (el as any).removeAllListeners?.("plotly_click");
     (el as any).on("plotly_click", (ev: any) => {
       const point = ev?.points?.[0];
-      if (point && selectComponentRef.current) {
+      if (point && !compact) {
         const curveNumber = Number(point.curveNumber ?? 0);
         const pointNumber = Number(point.pointNumber ?? point.pointIndex ?? 0);
         const traceName = point?.data?.name != null ? String(point.data.name) : `Trace ${curveNumber + 1}`;
@@ -180,7 +188,8 @@ export default function PlotPreview({
           label: rawValue ? `${traceName}: ${rawValue}` : traceName,
           kind: Number.isFinite(pointNumber) ? "point" : "trace",
           traceName,
-        });
+          rowIndex: Number.isInteger(point.customdata) ? point.customdata : undefined,
+        }, Boolean(ev.event?.shiftKey || ev.event?.ctrlKey || ev.event?.metaKey));
       }
       if (!filterRef.current) return;
       if (!point) return;
@@ -192,7 +201,7 @@ export default function PlotPreview({
       const label = point.label ?? point.x ?? point.theta ?? "";
       if (spec.xVar && label !== "") filterRef.current(spec.xVar, String(label));
     });
-  }, [spec, dataset, mode, graphLibrary, componentColors, selectedComponentKey]);
+  }, [spec, dataset, mode, graphLibrary, componentColors, selectedComponentKey, studio.selectedKeys, compact]);
 
   useEffect(() => {
     const el = ref.current;
@@ -241,18 +250,26 @@ export default function PlotPreview({
     patch(update);
   };
 
+  const axisAtDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (e.clientY > rect.bottom - rect.height * 0.22) return "xVar";
+    if (e.clientX < rect.left + rect.width * 0.22) return "yVar";
+    return null;
+  };
+
   const handleGraphDrop = (e: React.DragEvent<HTMLDivElement>) => {
     const col = e.dataTransfer.getData("text/column") || e.dataTransfer.getData("text/plain");
     if (!col || !dataset.columns.includes(col)) return;
     e.preventDefault();
     setDropOver(false);
-    assignDroppedField(col);
+    const axis = axisAtDrop(e);
+    if (axis) patch({ [axis]: col });
+    else assignDroppedField(col);
   };
 
   const graphDropProps = {
     onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
-      const col = e.dataTransfer.getData("text/column") || e.dataTransfer.getData("text/plain");
-      if (col && dataset.columns.includes(col)) {
+      if (e.dataTransfer.types.includes("text/column")) {
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
         setDropOver(true);
@@ -279,7 +296,7 @@ export default function PlotPreview({
     return (
       <div className={`preview-stage ggplot-stage ${compact ? "compact" : ""} ${dropOver ? "plot-drop-over" : ""}`} {...graphDropProps} {...previewInteractionProps} onWheel={handlePreviewWheel} onPointerDown={handlePreviewPointerDown} onPointerMove={handlePreviewPointerMove} onPointerUp={handlePreviewPointerEnd} onPointerCancel={handlePreviewPointerEnd}>
         <QuickThemeChips compact={compact} spec={spec} patch={patch} />
-        {dropOver && <div className="plot-drop-hint">Drop field to update graph</div>}
+        {dropOver && <div className="plot-drop-hint">Drop left for Y · bottom for X · centre for auto</div>}
         {rendering && <div className="render-overlay">Rendering with R…</div>}
         {ggplotImage ? (
           <div className="preview-zoom-content" style={{ transform: `scale(${zoom})` }}><img className="ggplot-img" src={`data:image/png;base64,${ggplotImage}`} alt="ggplot2 render" /></div>
@@ -307,7 +324,7 @@ export default function PlotPreview({
     return (
       <div className={`preview-stage ggplot-stage ${compact ? "compact" : ""} ${dropOver ? "plot-drop-over" : ""}`} {...graphDropProps} {...previewInteractionProps} onWheel={handlePreviewWheel} onPointerDown={handlePreviewPointerDown} onPointerMove={handlePreviewPointerMove} onPointerUp={handlePreviewPointerEnd} onPointerCancel={handlePreviewPointerEnd}>
         <QuickThemeChips compact={compact} spec={spec} patch={patch} />
-        {dropOver && <div className="plot-drop-hint">Drop field to update graph</div>}
+        {dropOver && <div className="plot-drop-hint">Drop left for Y · bottom for X · centre for auto</div>}
         {rendering && <div className="render-overlay">Rendering with Python…</div>}
         {pythonImage ? (
           <div className="preview-zoom-content" style={{ transform: `scale(${zoom})` }}>
@@ -358,12 +375,11 @@ export default function PlotPreview({
   return (
     <div className={`preview-stage ${compact ? "compact" : ""} ${dropOver ? "plot-drop-over" : ""}`} {...graphDropProps} {...previewInteractionProps} onWheel={handlePreviewWheel} onPointerDown={handlePreviewPointerDown} onPointerMove={handlePreviewPointerMove} onPointerUp={handlePreviewPointerEnd} onPointerCancel={handlePreviewPointerEnd}>
       <QuickThemeChips compact={compact} spec={spec} patch={patch} />
-      {dropOver && <div className="plot-drop-hint">Drop field to update graph</div>}
-      {liveError ? (
+      {dropOver && <div className="plot-drop-hint">Drop left for Y · bottom for X · centre for auto</div>}
+      {liveError && (
         <RenderErrorCard issue={liveError} dataset={dataset} onRetryRender={onRetryRender} onResetCode={onResetCode} patch={patch} />
-      ) : (
-        <div ref={ref} className="plotly-host" />
       )}
+      <div ref={ref} className="plotly-host" style={{ transform: zoom === 1 ? undefined : "scale(" + zoom + ")" }} />
       <GuideOverlay compact={compact} guide={guide} />
       <FloatingToolbar compact={compact} zoom={zoom} setZoom={setZoom} clampZoom={clampZoom} guide={guide} cycleGuide={cycleGuide} copyHighResImage={copyHighResImage} />
       <ToastBanner toast={toast} />

@@ -23,13 +23,19 @@ export function buildCartesianFigure(spec: PlotSpec, ds: Dataset): PlotlyFigure 
   const data: any[] = [];
   const sizeDom = spec.sizeVar ? sizeDomain(ds, spec.sizeVar) : null;
 
+  const rowIds = new Map(ds.rows.map((row, index) => [row, index]));
   groups.forEach((g, gi) => {
     const rows = subset(g);
     const color = markColor(spec, gi);
     const strokeColor = lineColor(spec, gi);
     const name = spec.groupVar ? g : spec.yVar;
 
+    const firstTrace = data.length;
     addCartesianTrace(spec, ds, data, groups, g, gi, rows, color, strokeColor, name, sizeDom, horizontal);
+    // Keep the original table indices across groups, missing values and duplicate coordinates.
+    if (["scatter", "connected", "bubble", "line", "timeSeries", "step"].includes(spec.graphType) && data[firstTrace]) {
+      data[firstTrace].customdata = rows.map(row => rowIds.get(row));
+    }
   });
 
   if ((spec.stat === "regression" || spec.stat === "average") && spec.graphType === "scatter") {
