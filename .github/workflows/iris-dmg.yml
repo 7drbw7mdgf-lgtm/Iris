@@ -39,7 +39,8 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
           trap 'hdiutil detach "$MOUNT"' EXIT
           codesign --verify --strict --deep --verbose=2 "$MOUNT/Iris.app"
-          lipo -verify_arch arm64 "$MOUNT/Iris.app/Contents/MacOS/iris"
+          file "$MOUNT/Iris.app/Contents/MacOS/iris"
+          lipo "$MOUNT/Iris.app/Contents/MacOS/iris" -verify_arch arm64
           test "$(readlink "$MOUNT/Applications")" = /Applications
           shasum -a 256 "$DMG" | tee "$DMG.sha256"
       - name: Save installer
