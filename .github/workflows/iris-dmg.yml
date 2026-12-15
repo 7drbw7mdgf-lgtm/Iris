@@ -1,0 +1,53 @@
+name: Build Iris Studio DMG
+on:
+  push:
+    branches: [codex/iris-dmg-8e91cf3]
+permissions:
+  contents: read
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install build dependencies
+        run: |
+          rustup target add aarch64-apple-darwin
+          npm ci
+      - name: Build the Apple Silicon app
+        run: |
+          npm run tauri -- build --target aarch64-apple-darwin --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Package and verify the disk image
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/iris.app"
+          DMG="Iris-Studio-5.2.0-arm64.dmg"
+          STAGE="$(mktemp -d)"
+          MOUNT="$(mktemp -d)"
+          ditto "$APP" "$STAGE/Iris.app"
+          ln -s /Applications "$STAGE/Applications"
+          codesign --force --sign - "$STAGE/Iris.app"
+          hdiutil create -volname "Iris Studio" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
+          hdiutil verify "$DMG"
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG"
+          trap 'hdiutil detach "$MOUNT"' EXIT
+          codesign --verify --strict --deep --verbose=2 "$MOUNT/Iris.app"
+          lipo -verify_arch arm64 "$MOUNT/Iris.app/Contents/MacOS/iris"
+          test "$(readlink "$MOUNT/Applications")" = /Applications
+          shasum -a 256 "$DMG" | tee "$DMG.sha256"
+      - name: Save installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Iris-Studio-5.2.0-arm64
+          path: |
+            Iris-Studio-5.2.0-arm64.dmg
+            Iris-Studio-5.2.0-arm64.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
