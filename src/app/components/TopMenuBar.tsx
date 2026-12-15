@@ -1,7 +1,8 @@
+import { isTauriRuntime } from "../exportUtils";
 import { RefObject, Dispatch, SetStateAction } from "react";
 import { FriendlyRenderIssue } from "../../types";
 import { RendererStatus } from "../../tauri";
-import { AppView, WorkspaceTab, GraphState, TabType } from "../types";
+import { AppView, WorkspaceTab, GraphState } from "../types";
 
 export interface TopMenuBarProps {
   openProject: () => void;
@@ -16,13 +17,8 @@ export interface TopMenuBarProps {
   activeTab?: WorkspaceTab;
   appView: AppView;
   setAppView: (view: AppView) => void;
-  sourceDataTabId?: string | null;
-  firstDataTabId?: string | null;
-  setActiveTabId: (id: string) => void;
-  setRailSheetFilter: (filter: TabType) => void;
-  activeGraphId: string;
+  navigation: React.ReactNode;
   activeGraph: GraphState;
-  updateGraph: (id: string, update: Partial<GraphState>) => void;
   isPythonLibrary: boolean;
   isRLibrary: boolean;
   isPlotlyLibrary: boolean;
@@ -68,13 +64,8 @@ export function TopMenuBar(props: TopMenuBarProps) {
     activeTab,
     appView,
     setAppView,
-    sourceDataTabId,
-    firstDataTabId,
-    setActiveTabId,
-    setRailSheetFilter,
-    activeGraphId,
+    navigation,
     activeGraph,
-    updateGraph,
     isPythonLibrary,
     isRLibrary,
     isPlotlyLibrary,
@@ -111,7 +102,7 @@ export function TopMenuBar(props: TopMenuBarProps) {
       <div className="topbar-left">
         <div className="brand">
           <span className="brand-mark">❀</span>
-          <span className="brand-name">Iris R Graphing Studio</span>
+          <span className="brand-name">Iris</span>
         </div>
         <div className="topbar-file-group" aria-label="Project file actions">
           <button className="btn small topbar-file-btn" type="button" onClick={openProject} title="Open an Iris .is project, data table, or script">
@@ -145,57 +136,7 @@ export function TopMenuBar(props: TopMenuBarProps) {
         />
       </div>
       <div className="topbar-center">
-        <div className="command-tabs" aria-label="Primary workspace mode">
-          <button
-            type="button"
-            className={activeTab?.type === "data" && appView !== "dashboard" ? "active" : ""}
-            onClick={() => {
-              setAppView("workspace");
-              const targetTabId = sourceDataTabId || firstDataTabId;
-              if (targetTabId) {
-                setActiveTabId(targetTabId);
-                setRailSheetFilter("data");
-              }
-            }}
-            title="Spreadsheet data table (⌘1)"
-          >
-            <span aria-hidden="true">📋</span> Spreadsheet
-          </button>
-          <button
-            type="button"
-            className={activeTab?.type === "graph" && !activeGraph.showBottom && appView !== "dashboard" ? "active" : ""}
-            onClick={() => {
-              setAppView("workspace");
-              setActiveTabId(activeGraphId);
-              setRailSheetFilter("graph");
-              updateGraph(activeGraphId, { showBottom: false, mode: activeGraph.scriptBacked ? activeGraph.mode : "live" });
-            }}
-            title="Visual graph canvas and shelves (⌘2)"
-          >
-            <span aria-hidden="true">📊</span> Graph Studio
-          </button>
-          <button
-            type="button"
-            className={activeTab?.type === "graph" && activeGraph.showBottom && appView !== "dashboard" ? "active" : ""}
-            onClick={() => {
-              setAppView("workspace");
-              setActiveTabId(activeGraphId);
-              setRailSheetFilter("graph");
-              updateGraph(activeGraphId, { showBottom: true });
-            }}
-            title="Python & R code editor (⌘3)"
-          >
-            <span aria-hidden="true">💻</span> Code
-          </button>
-          <button
-            type="button"
-            className={appView === "dashboard" ? "active" : ""}
-            onClick={() => setAppView("dashboard")}
-            title="Multi-figure composite dashboard (⌘4)"
-          >
-            <span aria-hidden="true">📑</span> Dashboard
-          </button>
-        </div>
+        {navigation}
       </div>
       <div className="topbar-right">
         {(activeGraph.loadedPythonScriptName || activeGraph.loadedRScriptName) && (
@@ -203,13 +144,13 @@ export function TopMenuBar(props: TopMenuBarProps) {
             Code-backed
           </span>
         )}
-        {(isPythonLibrary || isRLibrary) && (
+        {activeTab?.type === "graph" && appView === "workspace" && (isPythonLibrary || isRLibrary || activeGraph.showBottom || activeGraph.scriptBacked) && (
           <details className="render-menu">
             <summary className="btn render-menu-summary" title="Render settings" aria-label="Render settings">⚙</summary>
             <div className="render-menu-panel" role="menu">
               <label className="render-menu-item">
-                <input type="checkbox" checked={autoRender} onChange={(e) => setAutoRender(e.target.checked)} />
-                <span><strong>Auto-render</strong><span className="render-menu-hint">Re-render on change, like live Plotly</span></span>
+                <input type="checkbox" disabled={!isTauriRuntime()} checked={autoRender} onChange={(e) => setAutoRender(e.target.checked)} />
+                <span><strong>Auto-render</strong><span className="render-menu-hint">Run edits made in the desktop code editor</span></span>
               </label>
               {(activeGraph.scriptBacked || !!activeGraph.loadedPythonScriptName || !!activeGraph.loadedRScriptName) && (
                 <label className="render-menu-item">
@@ -220,13 +161,13 @@ export function TopMenuBar(props: TopMenuBarProps) {
             </div>
           </details>
         )}
-        {(!isPlotlyLibrary || activeGraph.scriptBacked || !!activeGraph.loadedPythonScriptName || !!activeGraph.loadedRScriptName) && (
+        {activeTab?.type === "graph" && appView === "workspace" && (activeGraph.showBottom || !isPlotlyLibrary || activeGraph.scriptBacked || !!activeGraph.loadedPythonScriptName || !!activeGraph.loadedRScriptName) && (
           <button
             className="btn"
             onClick={() => (activeGraph.graphLibrary === "ggplot2" ? renderGgplot() : renderPython())}
-            disabled={activeTab?.type !== "graph" || !canRenderSelected}
+            disabled={!isTauriRuntime() || activeTab?.type !== "graph" || !canRenderSelected}
             title={
-              isAltairLibrary
+              !isTauriRuntime() ? "Run scripts in the Iris desktop app" : isAltairLibrary
                 ? "Altair code generation is available. Install altair and vl-convert-python to enable image rendering."
                 : undefined
             }
@@ -234,7 +175,7 @@ export function TopMenuBar(props: TopMenuBarProps) {
             {renderButtonLabel}
           </button>
         )}
-        {activeTab?.type === "graph" && activeGraph.showBottom && (
+        {activeTab?.type === "graph" && appView === "workspace" && activeGraph.showBottom && (
           <button
             type="button"
             className={`btn code-figure-link-toggle ${codeFigureLinking ? "active" : ""}`}
@@ -273,7 +214,7 @@ export function TopMenuBar(props: TopMenuBarProps) {
                 beginDashboardExportSelection();
                 setAppView("dashboard");
               }}
-              disabled={appView !== "dashboard"}
+              disabled={appView === "workspace"}
             >
               <strong>Select dashboard area</strong>
               <span>Drag a region on the dashboard, then export as PNG or PDF.</span>
@@ -287,7 +228,7 @@ export function TopMenuBar(props: TopMenuBarProps) {
         )}
         <details className="renderer-status-menu" onToggle={(e) => { if (e.currentTarget.open) void refreshRendererStatus(); }}>
           <summary className={`status-pill pill-renderer ${rStatus.ok ? "ok" : "bad"}`} title={`${rStatus.text} — click for renderer status`}>
-            <span className="dot" /> {rStatus.ok ? `Connected (${rStatus.text.replace(/^R\s*version\s*/i, "R ").split(" ").slice(0, 2).join(" ")})` : "Renderer"}
+            <span className="dot" /> {rendererError ? "Renderer" : rStatus.ok ? `Connected (${rStatus.text.replace(/^R\s*version\s*/i, "R ").split(" ").slice(0, 2).join(" ")})` : "Renderer"}
           </summary>
           <div className="renderer-status-panel">
             {renderError && (

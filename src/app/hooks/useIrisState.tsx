@@ -1,7 +1,7 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { Dataset } from "../../types";
-import { TabType, AppView, EMPTY_DATASET } from "../types";
-import { codeLooksCompositeScript } from "../graphStateUtils";
+import { GraphState, TabType, AppView, EMPTY_DATASET } from "../types";
+import { makeAssetState, makeGraphState, codeLooksCompositeScript } from "../graphStateUtils";
 import { generateR } from "../../rgen";
 import { generatePython } from "../../pgen";
 import { StatsToolkitResult } from "../../components/StatsToolkit";
@@ -35,13 +35,13 @@ export function useIrisState() {
   } = useAppSettings();
 
   const [appView, setAppView] = useState<AppView>("workspace");
-  const [railSheetFilter, setRailSheetFilter] = useState<TabType>("graph");
+  const [railSheetFilter, setRailSheetFilter] = useState<TabType>("data");
   const [railSectionsCollapsed, setRailSectionsCollapsed] = useState({
     fields: false,
     sheets: false,
     assets: false,
   });
-  const [styleOverridesCode, setStyleOverridesCode] = useState(true);
+  const [styleOverridesCode, setStyleOverridesCode] = useState(false);
   const inspectorScrollTopRef = useRef<number>(0);
 
   const [exportSettings, setExportSettings] = useState({
@@ -71,37 +71,29 @@ export function useIrisState() {
   const firstDataTabId = workspaceTabs.find((t) => t.type === "data")?.id ?? "data-1";
   const firstGraphId = workspaceTabs.find((t) => t.type === "graph")?.id ?? "graph-1";
   const activeTab = workspaceTabs.find((t) => t.id === activeTabId) ?? workspaceTabs[0];
-  const activeGraphId = activeTab?.type === "graph" ? activeTab.id : firstGraphId;
-  const sourceDataTabId = firstDataTabId;
-  const activeDataTabId = activeTab?.type === "data" ? activeTab.id : sourceDataTabId;
+  const [graphStates, setGraphStates] = useState<Record<string, GraphState>>(() => ({
+    "graph-1": makeGraphState(EMPTY_DATASET),
+  }));
+  const [lastGraph, setLastGraph] = useState(firstGraphId);
+  const [lastData, setLastData] = useState(firstDataTabId);
+  const activeGraphId = activeTab?.type === "graph" ? activeTab.id
+    : workspaceTabs.some(t => t.id === lastGraph) ? lastGraph : firstGraphId;
+  const linkedId = graphStates[activeGraphId]?.sourceDataTabId;
+  const sourceDataTabId = linkedId && workspaceTabs.some(t => t.id === linkedId) ? linkedId : firstDataTabId;
+  const activeDataTabId = activeTab?.type === "data" ? activeTab.id
+    : activeTab?.type === "stats" && dataStates[lastData] ? lastData : sourceDataTabId;
   const activeDataset = dataStates[activeDataTabId] ?? dataset;
   const activeGraphDataset = dataStates[sourceDataTabId] ?? activeDataset;
-
-  const graphCtrl = useGraphStudioController({
-    dataset,
-    activeGraphDataset,
-    dataStates,
-    setWorkspaceTabs,
-    activeTabId,
-    setActiveTabId,
-    activeGraphId,
-    sourceDataTabId,
-    tabCounterRef,
-    generatedCode: "",
-    generatedPythonCode: "",
-    figW: exportSettings.width,
-    figH: exportSettings.height,
-    dpi: exportSettings.dpi,
-    setRendering: () => {},
-    setRenderError: () => {},
-    setPythonArtists: () => {},
-    setAppView,
-    setRailSheetFilter,
-    notify,
-  });
-
-  const { graphStates, setGraphStates, updateGraph, patch } = graphCtrl;
-  const activeGraph = graphStates[activeGraphId] ?? graphCtrl.activeGraph;
+  const activeGraph = useMemo(() => graphStates[activeGraphId] ?? makeGraphState(activeGraphDataset),
+    [graphStates, activeGraphId, activeGraphDataset]);
+  useEffect(() => {
+    if (activeTab) setRailSheetFilter(activeTab.type);
+    if (activeTab?.type === "graph") setLastGraph(activeTab.id);
+    if (activeTab?.type === "data" || activeTab?.type === "graph") setLastData(activeDataTabId);
+  }, [activeTab, activeDataTabId]);
+  const updateGraph = useCallback((id: string, update: Partial<GraphState>) => {
+    setGraphStates(states => ({ ...states, [id]: { ...(states[id] ?? makeGraphState(activeGraphDataset)), ...update } }));
+  }, [activeGraphDataset]);
 
   const isPlotlyLibrary = activeGraph.graphLibrary === "plotly";
   const isRLibrary = activeGraph.graphLibrary === "ggplot2";
@@ -135,6 +127,41 @@ export function useIrisState() {
     pythonCode,
     notify,
   });
+
+  const graphCtrl = useGraphStudioController({
+    dataset,
+    activeGraphDataset,
+    dataStates,
+    setWorkspaceTabs,
+    activeTabId,
+    setActiveTabId,
+    activeGraphId,
+    sourceDataTabId,
+    tabCounterRef,
+    graphStates, setGraphStates, updateGraph, activeGraph,
+    generatedCode,
+    generatedPythonCode,
+    figW: exportSettings.width,
+    figH: exportSettings.height,
+    dpi: exportSettings.dpi,
+    setRendering: renderer.setRendering,
+    setRenderError: renderer.setRenderError,
+    setPythonArtists: renderer.setPythonArtists,
+    setAppView,
+    setRailSheetFilter,
+    notify,
+  });
+
+  const { patch } = graphCtrl;
+  const createTab = (type: TabType) => {
+    const tab = addTab(type);
+    if (type === "graph") updateGraph(tab.id, makeGraphState(activeDataset, { sourceDataTabId: activeDataTabId }));
+    if (type === "data") setDataStates(d => ({ ...d, [tab.id]: { ...EMPTY_DATASET, name: tab.title } }));
+    if (type === "asset") assets.setAssetStates(s => ({ ...s, [tab.id]: makeAssetState(tab.title) }));
+    setRailSheetFilter(type);
+    setAppView("workspace");
+    return tab;
+  };
 
   const assets = useAssetWorkspace({
     dataset,
@@ -170,7 +197,7 @@ export function useIrisState() {
   });
 
   const persistence = useProjectPersistence({
-    dataset,
+    dataset: activeDataset, activeDataTabId,
     setDataset,
     dataStates,
     setDataStates,
@@ -208,7 +235,7 @@ export function useIrisState() {
   const dataImport = useDataImport({
     loadDataset: persistence.loadDataset,
     openTextDocument: persistence.openTextDocument,
-    setLoadedScriptDir: () => {},
+    setLoadedScriptDir: renderer.setLoadedScriptDir,
     openInputRef: persistence.openInputRef,
     notify,
   });
@@ -216,13 +243,12 @@ export function useIrisState() {
   const exportFig = useExportFigure({
     activeGraph,
     activeGraphDataset,
-    dataset,
+    dataset: activeGraphDataset,
     figW: exportSettings.width,
     figH: exportSettings.height,
     dpi: exportSettings.dpi,
     isPlotlyLibrary,
     isAltairLibrary,
-    generatedCode,
     rRenderCode: renderer.rRenderCode,
     pyRenderCode: renderer.pyRenderCode,
     setExportSettings,
@@ -274,8 +300,8 @@ export function useIrisState() {
     [activeGraph.scriptBacked, activeGraph.loadedPythonScriptName, activeGraph.loadedRScriptName, activeScriptCode]
   );
 
-  const canRunPythonCode = activeGraph.pythonCodeDirty || activeGraph.scriptBacked || !!activeGraph.loadedPythonScriptName;
-  const canRunR = renderer.rStatus.ok && !renderer.rendering && activeGraph.rCode.trim().length > 0;
+  const canRunPythonCode = pythonCode.trim().length > 0;
+  const canRunR = renderer.rStatus.ok && !renderer.rendering && (activeGraph.rCodeDirty ? activeGraph.rCode : generatedCode).trim().length > 0;
   const canRenderPythonSelected = !renderer.rendering && !isRLibrary && canRunPythonCode && pythonCode.trim().length > 0;
   const canRenderSelected = isRLibrary ? canRunR : canRenderPythonSelected;
   const renderButtonLabel = renderer.rendering ? "Rendering..." : isRLibrary ? "Render ggplot2" : "Render Python";
@@ -311,15 +337,8 @@ export function useIrisState() {
   const activeAsset = activeTab?.type === "asset" ? assets.assetStates[activeTab.id] : null;
 
   return {
-    settings,
-    settingsModalOpen,
-    setSettingsModalOpen,
-    theme,
-    toggleTheme,
-    actionNotice,
-    notify,
-    handleSaveSettings,
-    handleResetSettings,
+    settings, settingsModalOpen, setSettingsModalOpen, theme, toggleTheme,
+    actionNotice, notify, handleSaveSettings, handleResetSettings,
     appView,
     setAppView,
     railSheetFilter,
@@ -334,30 +353,21 @@ export function useIrisState() {
     setActiveTabId,
     confirmCloseTab,
     closeTab,
-    addTab,
+    addTab: createTab,
+    exportSettings, setExportSettings, generatedCode,
     statsResults,
     setStatsResults,
     firstDataTabId,
     firstGraphId,
     activeTab,
-    activeGraphId,
-    activeGraph,
-    persistence,
-    dataset,
-    dataStates,
-    sourceDataTabId,
-    activeDataTabId,
-    activeDataset,
-    activeGraphDataset,
+    activeGraphId, activeGraph, persistence, dataset, dataStates,
+    sourceDataTabId, activeDataTabId, activeDataset, activeGraphDataset,
     dataImport,
     graphCtrl,
     graphStates,
     updateGraph,
     patch,
-    isPlotlyLibrary,
-    isRLibrary,
-    isAltairLibrary,
-    isPythonLibrary,
+    isPlotlyLibrary, isRLibrary, isAltairLibrary, isPythonLibrary,
     pythonCode,
     renderer,
     assets,

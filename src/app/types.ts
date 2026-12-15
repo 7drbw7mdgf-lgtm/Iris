@@ -2,7 +2,7 @@ import { Dataset, PlotSpec } from "../types";
 import { PythonArtistEdit } from "../pythonArtistOverrides";
 
 export type Mode = "live" | "ggplot" | "python";
-export type AppView = "workspace" | "dashboard";
+export type AppView = "workspace" | "dashboard" | "publish";
 export type TabType = "data" | "stats" | "graph" | "asset";
 export type GraphLibrary = "plotly" | "ggplot2" | "matplotlib" | "seaborn" | "altair";
 export type ExportFormat = "png" | "svg" | "pdf";
@@ -18,6 +18,7 @@ export interface WorkspaceTab {
 }
 
 export interface GraphState {
+  captionOverride?: string;
   spec: PlotSpec;
   sourceDataTabId: string | null;
   scriptBacked: boolean;
@@ -39,6 +40,7 @@ export interface GraphState {
 }
 
 export interface GraphComponentSelection {
+  rowIndex?: number;
   key: string;
   label: string;
   kind: "point" | "trace";
@@ -137,6 +139,8 @@ export interface AssetState {
 }
 
 export interface StatsResultRecord {
+  sourceDataTabId?: string;
+  stale?: boolean;
   id: string;
   statsTabId: string;
   title: string;

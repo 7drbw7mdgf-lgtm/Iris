@@ -73,8 +73,9 @@ export function mplLineStyle(spec: PlotSpec): string {
 export function layoutLines(spec: PlotSpec, yLabel?: string): string[] {
   const horizontal = isHorizontal(spec);
   const showAxisLabels = spec.showAxisLabels !== false;
-  const xAxisTitle = showAxisLabels ? (horizontal ? (spec.yLabel || spec.yVar) : (spec.xLabel || spec.xVar)) : "";
-  const yAxisTitle = showAxisLabels ? (horizontal ? (spec.xLabel || spec.xVar) : (yLabel ?? (spec.yLabel || spec.yVar))) : "";
+  const category = spec.xLabel || (["box", "violin"].includes(spec.graphType) && spec.groupVar) || spec.xVar;
+  const xAxisTitle = showAxisLabels ? (horizontal ? (spec.yLabel || spec.yVar) : category) : "";
+  const yAxisTitle = showAxisLabels ? (horizontal ? category : (yLabel ?? (spec.yLabel || spec.yVar))) : "";
   const lines = [
     "fig.update_layout(",
     "    template=\"plotly_white\",",

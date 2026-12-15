@@ -1,3 +1,5 @@
+import { useContext, useEffect } from "react";
+import { StudioContext } from "../app/studioSelection";
 import { DataPanelProps } from "./dataPanel/types";
 import { BridgeBar } from "./dataPanel/BridgeBar";
 import { DataPanelRibbon } from "./dataPanel/DataPanelRibbon";
@@ -25,6 +27,15 @@ export default function DataPanel(props: DataPanelProps) {
   } = props;
 
   const ctrl = useDataPanelController(props);
+  const { focusRow } = useContext(StudioContext);
+  useEffect(() => {
+    if (focusRow == null || !dataset.rows[focusRow]) return;
+    ctrl.selOps.selectWholeRow(focusRow);
+    const frame = requestAnimationFrame(() => {
+      document.querySelector(".data-panel .selected-row")?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusRow]);
 
   const tableTitle = dataset.name?.trim() || "Table of data";
   const tableViewLabel =

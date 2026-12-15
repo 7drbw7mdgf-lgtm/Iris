@@ -28,7 +28,7 @@ export function AxesTab({
                 <div className="dual">
                   <Row label="X scale">
                     <select
-                      value={spec.xScale ?? "linear"}
+                      aria-label="X scale" value={spec.xScale ?? "linear"}
                       onChange={(e) => patch({ xScale: e.target.value as AxisScale })}
                     >
                       {AXIS_SCALES.map((scale) => (
@@ -40,7 +40,7 @@ export function AxesTab({
                   </Row>
                   <Row label="Y scale">
                     <select
-                      value={spec.yScale ?? (spec.logY ? "log10" : "linear")}
+                      aria-label="Y scale" value={spec.yScale ?? (spec.logY ? "log10" : "linear")}
                       onChange={(e) => patch({ yScale: e.target.value as AxisScale, logY: e.target.value === "log10" })}
                     >
                       {AXIS_SCALES.map((scale) => (

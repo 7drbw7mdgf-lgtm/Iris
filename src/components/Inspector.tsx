@@ -15,6 +15,7 @@ export type { ChartCapabilities } from "./inspector/inspectorHelpers";
 export { getChartCapabilities } from "./inspector/inspectorHelpers";
 
 interface Props {
+  target?: { panel: InspectorPanel };
   spec: PlotSpec;
   patch: (p: Partial<PlotSpec>) => void;
   dataset: Dataset;
@@ -35,6 +36,7 @@ interface Props {
 }
 
 export default function Inspector({
+  target,
   spec,
   patch,
   dataset,
@@ -63,6 +65,12 @@ export default function Inspector({
       inspectorRef.current.scrollTop = initialScrollTop;
     }
   }, [initialScrollTop]);
+
+  useLayoutEffect(() => {
+    if (!target) return;
+    setPanel(target.panel);
+    inspectorRef.current?.scrollTo(0, 0);
+  }, [target]);
 
   const caps = getChartCapabilities(t);
 

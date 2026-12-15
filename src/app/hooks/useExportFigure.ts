@@ -9,7 +9,7 @@ import {
   GraphState,
   CLOSED_EXPORT_DIALOG,
 } from "../types";
-import { dataUrlToBase64 } from "../exportUtils";
+import { dataUrlToBase64, isTauriRuntime, safeFileName, downloadBase64 } from "../exportUtils";
 import { applyComponentColorOverrides } from "../graphMetaUtils";
 import { friendlyRenderIssue, friendlyRenderAlert } from "../renderErrorUtils";
 import { renderTimeout } from "./useScriptRenderer";
@@ -23,7 +23,6 @@ export interface UseExportFigureProps {
   dpi: number;
   isPlotlyLibrary: boolean;
   isAltairLibrary: boolean;
-  generatedCode: string;
   rRenderCode: () => string;
   pyRenderCode: () => string;
   setExportSettings: React.Dispatch<
@@ -43,7 +42,6 @@ export function useExportFigure(props: UseExportFigureProps) {
     dpi,
     isPlotlyLibrary,
     isAltairLibrary,
-    generatedCode,
     rRenderCode,
     pyRenderCode,
     setExportSettings,
@@ -220,6 +218,14 @@ export function useExportFigure(props: UseExportFigureProps) {
       }));
       return;
     }
+    if (!isTauriRuntime() && isPlotlyLibrary && !activeGraph.scriptBacked) {
+      if (!exportDialog.previewData || exportDialog.error) return;
+      const name = safeFileName(activeGraph.spec.title || dataset.name, "figure");
+      downloadBase64(name + "." + exportDialog.format, exportDialog.previewData, exportDialog.format);
+      setExportSettings({ width: exportDialog.width, height: exportDialog.height, dpi: exportDialog.dpi });
+      setExportDialog(CLOSED_EXPORT_DIALOG);
+      return;
+    }
     const path = await save({
       title: "Export figure",
       defaultPath: `${(
@@ -265,10 +271,7 @@ export function useExportFigure(props: UseExportFigureProps) {
       return;
     }
     setExportDialog((d) => ({ ...d, busy: true, error: "" }));
-    const rCodeForRender =
-      activeGraph.rCodeDirty || activeGraph.loadedRScriptName
-        ? activeGraph.rCode
-        : generatedCode;
+    const rCodeForRender = rRenderCode();
     try {
       const r =
         activeGraph.graphLibrary !== "ggplot2"

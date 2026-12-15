@@ -1,8 +1,7 @@
 import { Dataset, PlotSpec } from "../../types";
 import { PythonArtist } from "../../tauri";
 import { WorkspaceTab, GraphState, AssetState, LiveSplitPanel } from "../types";
-import { fitSpecToDataset, selectedPreviewMode } from "../graphStateUtils";
-import { generateR } from "../../rgen";
+import { fitSpecToDataset } from "../graphStateUtils";
 import { executeApplyPythonArtistEdit } from "../artistEditUtils";
 
 export interface UseWorkspaceActionsProps {
@@ -80,19 +79,15 @@ export function useWorkspaceActions(props: UseWorkspaceActionsProps) {
     const ds = dataStates[dataTabId];
     if (!ds) return;
     const current = graphStates[graphId] ?? fallbackGraph;
-    const spec = fitSpecToDataset(current.spec, ds);
+    if (current.scriptBacked) {
+      notify("Switch to visual controls before changing the input of a custom script.");
+      return;
+    }
     updateGraph(graphId, {
       sourceDataTabId: dataTabId,
-      spec,
-      mode: selectedPreviewMode(current.graphLibrary),
-      ggplotImage: null,
-      pythonImage: null,
-      pythonCodeOverride: "",
-      pythonCodeDirty: false,
-      loadedPythonScriptName: null,
-      rCode: generateR(spec, ds, current.rLibraries.split(/[\s,]+/).filter(Boolean)),
-      rCodeDirty: false,
-      loadedRScriptName: null,
+      spec: { ...fitSpecToDataset(current.spec, ds), comparisons: [], notes: [] },
+      mode: "live", ggplotImage: null, pythonImage: null,
+      componentColors: {}, selectedComponent: null,
     });
     setDataset(ds);
     notify(`Graph linked to ${workspaceTabs.find((tab) => tab.id === dataTabId)?.title ?? ds.name}.`);

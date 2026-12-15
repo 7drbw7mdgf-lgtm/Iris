@@ -20,6 +20,9 @@ export function traceKey(curveNumber: number): string {
 export function plotFeatureFromTarget(target: EventTarget | null): string | null {
   const element = target instanceof Element ? target : null;
   if (!element) return null;
+  if (element.closest(".errorbars, .errorbar")) return "error";
+  if (element.closest(".xtitle, .xdrag, .ewdrag, .wdrag, .edrag, .xtick")) return "x-axis";
+  if (element.closest(".ytitle, .ydrag, .nsdrag, .ndrag, .sdrag, .ytick")) return "y-axis";
   if (element.closest(".legend, .colorbar")) return "legend";
   if (element.closest(".gtitle")) return "title";
   if (element.closest(".xaxislayer-above, .xaxislayer-below")) return "x-axis";

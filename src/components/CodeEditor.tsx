@@ -1,5 +1,5 @@
 import CodeMirror from "@uiw/react-codemirror";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { python } from "@codemirror/lang-python";
 import { StreamLanguage, syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 import { r } from "@codemirror/legacy-modes/mode/r";
@@ -18,6 +18,8 @@ interface Props {
 
 function codeFeatureForLine(text: string): string | null {
   const line = text.toLowerCase();
+  if (/errorbar|error_[xy]|geom_errorbar/.test(line)) return "error";
+  if (/scatter|geom_point|geom_line|geom_bar|geom_boxplot|geom_violin/.test(line)) return "trace";
   if (/legend|colorbar|colourbar|hue\s*=|color\s*=|colour\s*=/.test(line)) return "legend";
   if (/suptitle|set_title|title\s*=|ggtitle/.test(line)) return "title";
   if (/xlabel|x_label|x label|xaxis.*title|labs\s*\([^)]*x/.test(line)) return "x-axis";
@@ -98,6 +100,17 @@ function linkedFeaturePlugin(feature: string) {
 export default function CodeEditor({ value, language, onChange, className = "", linkedFeature = null, onHoverFeature }: Props) {
   const languageExtension = language === "python" ? python() : StreamLanguage.define(r);
   const editorRef = useRef<EditorView | null>(null);
+  useEffect(() => {
+    const view = editorRef.current;
+    if (!view || !linkedFeature || view.hasFocus || view.dom.matches(":hover")) return;
+    const doc = view.state.doc;
+    for (let i = 1; i <= doc.lines; i++) {
+      const line = doc.line(i);
+      if (codeFeatureForLine(line.text) !== linkedFeature) continue;
+      view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
+      break;
+    }
+  }, [linkedFeature]);
   const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
     const view = editorRef.current;
     if (!view || !onHoverFeature) return;

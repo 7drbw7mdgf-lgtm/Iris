@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { FriendlyRenderIssue } from "../../types";
 import {
   rendererStatus,
@@ -9,6 +9,7 @@ import {
   RendererStatus,
   PythonArtist,
 } from "../../tauri";
+import { isTauriRuntime } from "../exportUtils";
 import { GraphState } from "../types";
 import { friendlyRenderIssue, friendlyRenderAlert } from "../renderErrorUtils";
 import { rStyleOverlay } from "../../rgen";
@@ -59,14 +60,14 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
 
   const [rendering, setRendering] = useState(false);
   const [rStatus, setRStatus] = useState<{ ok: boolean; text: string }>({
-    ok: true,
-    text: "checking R...",
+    ok: false,
+    text: "Checking renderer",
   });
   const [rendererPanelOpen, setRendererPanelOpen] = useState(false);
   const [rendererInfo, setRendererInfo] = useState<RendererStatus | null>(null);
   const [rendererError, setRendererError] = useState<string>("");
   const [rendererBusy, setRendererBusy] = useState<string>("");
-  const [autoRender, setAutoRender] = useState(true);
+  const [autoRender, setAutoRender] = useState(false);
   const [renderError, setRenderError] = useState<FriendlyRenderIssue | null>(null);
   const [loadedScriptDir, setLoadedScriptDir] = useState<string>("");
   const [pythonArtists, setPythonArtists] = useState<Record<string, PythonArtist[]>>({});
@@ -82,7 +83,10 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
     height: number;
   } | null>(null);
 
-  const lastAutoKeyRef = useRef<string>("");
+  const [pendingEdit, setPendingEdit] = useState<{ id: string; language: "r" | "py"; code: string }>();
+  const requestAutoRender = (language: "r" | "py", code: string) => {
+    if (autoRender && isTauriRuntime()) setPendingEdit({ id: activeGraphId, language, code });
+  };
 
   const escDir = (d: string) => d.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const pyPathShim = useCallback(
@@ -142,6 +146,13 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
     styleOverridesCode,
   ]);
 
+  const renderKey = useMemo(() => JSON.stringify([activeGraphId, activeGraph.graphLibrary, figW, figH, dpi,
+    activeGraph.graphLibrary === "ggplot2" ? rRenderCode() : pyRenderCode()]),
+    [activeGraphId, activeGraph.graphLibrary, figW, figH, dpi, rRenderCode, pyRenderCode]);
+  const latestKey = useRef(renderKey);
+  latestKey.current = renderKey;
+  useEffect(() => { setRenderError(null); }, [renderKey]);
+
   const refreshRendererStatus = useCallback(async () => {
     setRendererError("");
     setRendererInfo(null);
@@ -164,6 +175,7 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
       });
     } catch {
       setRendererInfo(null);
+      setRStatus({ ok: false, text: "Renderer unavailable" });
       setRendererError(
         "Couldn't reach the renderer. This needs the packaged Iris app (the backend isn't available in a browser dev preview)."
       );
@@ -211,6 +223,7 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
           renderPlot({ code, format: "png", width: figW, height: figH, dpi }),
           "R render"
         );
+        if (latestKey.current !== renderKey) return;
         if (r.success) {
           setRenderError(null);
           updateGraph(activeGraphId, { ggplotImage: r.data, mode: "ggplot" });
@@ -220,6 +233,7 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
           if (!silent) alert(friendlyRenderAlert(issue));
         }
       } catch (e) {
+        if (latestKey.current !== renderKey) return;
         const message = e instanceof Error ? e.message : String(e);
         const issue = friendlyRenderIssue(message, "R");
         setRenderError(issue);
@@ -228,7 +242,7 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
         setRendering(false);
       }
     },
-    [activeGraphId, dpi, figH, figW, rRenderCode, updateGraph]
+    [renderKey, activeGraphId, dpi, figH, figW, rRenderCode, updateGraph]
   );
 
   const renderPython = useCallback(
@@ -245,6 +259,7 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
           }),
           "Python render"
         );
+        if (latestKey.current !== renderKey) return;
         if (r.success) {
           setRenderError(null);
           setPythonArtists((current) => ({
@@ -261,6 +276,7 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
           if (!silent) alert(friendlyRenderAlert(issue));
         }
       } catch (e) {
+        if (latestKey.current !== renderKey) return;
         const message = e instanceof Error ? e.message : String(e);
         const issue = friendlyRenderIssue(message, "Python");
         setRenderError(issue);
@@ -269,14 +285,30 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
         setRendering(false);
       }
     },
-    [activeGraphId, dpi, figH, figW, pyRenderCode, updateGraph]
+    [renderKey, activeGraphId, dpi, figH, figW, pyRenderCode, updateGraph]
   );
 
   useEffect(() => {
-    if (activeGraph.showBottom && !rendererInfo && !rendererError) {
-      void refreshRendererStatus();
+    if (!pendingEdit) return;
+    const r = activeGraph.graphLibrary === "ggplot2";
+    // A project load, engine switch or generated-code update must never schedule execution.
+    if (!autoRender || !activeGraph.showBottom || !activeGraph.scriptBacked ||
+        pendingEdit.id !== activeGraphId || pendingEdit.language !== (r ? "r" : "py") ||
+        pendingEdit.code !== (r ? activeGraph.rCode : activeGraph.pythonCodeOverride)) {
+      setPendingEdit(undefined);
+      return;
     }
-  }, [activeGraph.showBottom, rendererInfo, rendererError, refreshRendererStatus]);
+    if (rendering) return;
+    const timer = setTimeout(() => {
+      setPendingEdit(undefined);
+      void (r ? renderGgplot(true) : renderPython(true));
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [autoRender, activeGraph, activeGraphId, pendingEdit, rendering, renderGgplot, renderPython]);
+
+  useEffect(() => {
+    void refreshRendererStatus();
+  }, [refreshRendererStatus]);
 
   return {
     rendering,
@@ -305,7 +337,7 @@ export function useScriptRenderer(props: UseScriptRendererProps) {
     setHoveredPythonArtistKey,
     splitArtistBox,
     setSplitArtistBox,
-    lastAutoKeyRef,
+    requestAutoRender,
     rRenderCode,
     pyRenderCode,
     pyPathShim,

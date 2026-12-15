@@ -244,14 +244,15 @@ export function baseLayout(spec: PlotSpec, opts: { noAxes?: boolean; yTitle?: st
     autosize: true,
     margin: { l: 58, r: 12, t: spec.title ? 48 : 38, b: 52 },
     barmode: spec.stacked ? "stack" : "group",
-    boxmode: "group", violinmode: "group",
+    boxmode: "overlay", violinmode: "overlay",
   };
   if (opts.noAxes) return layout;
 
   const histTitle = spec.histNorm === "density" ? "density" : spec.histNorm === "percent" ? "percent" : "count";
   const horizontal = spec.orientation === "horizontal" && ["bar", "lollipop", "errorBar", "dotPlot", "box", "violin", "beeswarm", "strip"].includes(spec.graphType);
   const valueTitle = spec.yLabel || spec.yVar;
-  const categoryTitle = spec.xLabel || spec.xVar;
+  const distribution = ["box", "violin"].includes(spec.graphType);
+  const categoryTitle = spec.xLabel || (distribution && spec.groupVar) || spec.xVar;
   const yTitle = opts.yTitle ?? (spec.graphType === "histogram" ? histTitle : spec.graphType === "density" ? "density" : spec.graphType === "ecdf" ? "cumulative probability" : spec.graphType === "rug" ? "" : spec.graphType === "volcano" ? `-log10(${spec.yLabel || spec.yVar})` : spec.yLabel || spec.yVar);
   const showAxisLabels = spec.showAxisLabels !== false;
   layout.xaxis = {

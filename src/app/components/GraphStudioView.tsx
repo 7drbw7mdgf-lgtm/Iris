@@ -120,9 +120,9 @@ export function GraphStudioView(props: GraphStudioViewProps) {
                 setAppView("workspace");
                 setRailSheetFilter("data");
               }}
-              title="Open spreadsheet powering this figure (⌘1 or ⌘J)"
+              title="Open spreadsheet powering this figure (⌘1)"
             >
-              📋 View in Spreadsheet ➔
+              View data
             </button>
           </div>
         </div>

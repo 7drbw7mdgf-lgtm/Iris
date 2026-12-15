@@ -58,7 +58,7 @@ export function usePlotPreviewInteraction({
       }
       if (blob && navigator.clipboard?.write) {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        setToast("Copied 300 DPI image to clipboard");
+        setToast("Copied image to clipboard");
         setTimeout(() => setToast(null), 2500);
       } else {
         setToast("Clipboard image copy not available");
@@ -79,7 +79,7 @@ export function usePlotPreviewInteraction({
 
   const handlePreviewWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (compact) return;
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     const factor = Math.exp(-e.deltaY * 0.002);
     setZoom((value) => clampZoom(value * factor));
   };

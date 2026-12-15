@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { WorkspaceTab, TabType } from "../types";
 
 export interface UseWorkspaceTabsOptions {
@@ -18,6 +18,13 @@ export function useWorkspaceTabs(options?: UseWorkspaceTabsOptions) {
     options?.initialActiveTabId || "data-1"
   );
   const tabCounterRef = useRef<number>(2);
+
+  useEffect(() => {
+    for (const tab of workspaceTabs) {
+      const suffix = Number(tab.id.split("-").pop());
+      if (Number.isSafeInteger(suffix)) tabCounterRef.current = Math.max(tabCounterRef.current, suffix + 1);
+    }
+  }, [workspaceTabs]);
 
   const renameWorkspaceTab = (id: string, nextTitle: string) => {
     setWorkspaceTabs((tabs) =>

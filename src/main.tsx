@@ -1,4 +1,6 @@
 import React from "react";
+import "./App.css";
+import "./css/studio.css";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import AppErrorBoundary from "./components/AppErrorBoundary";

@@ -65,6 +65,17 @@ export function safeFileName(name: string, fallback: string): string {
   return clean || fallback;
 }
 
+export function downloadBase64(name: string, data: string, format: "png" | "svg" | "pdf") {
+  const type = { png: "image/png", svg: "image/svg+xml", pdf: "application/pdf" }[format];
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([base64ToArrayBuffer(data)], { type }));
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 export function downloadTextFile(fileName: string, contents: string, mime = "application/octet-stream") {
   const blob = new Blob([contents], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -103,8 +114,11 @@ export async function captureDashboardArea(
   const scale = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
   const clone = canvasEl.cloneNode(true) as HTMLElement;
   clone
-    .querySelectorAll(".dashboard-floating-head, .dashboard-resize-cue, .render-overlay")
+    .querySelectorAll(".dashboard-floating-head, .dashboard-resize-cue, .render-overlay, .dashboard-export-instructions, .dashboard-export-selection, .dashboard-marquee-selection, .modebar")
     .forEach((el) => el.remove());
+  clone.querySelectorAll(".selected").forEach(el => el.classList.remove("selected"));
+  const layer = clone.querySelector<HTMLElement>(".dashboard-zoom-layer");
+  if (layer) layer.style.transform = "none";
   clone.style.width = `${Math.max(canvasEl.scrollWidth, canvasEl.clientWidth)}px`;
   clone.style.height = `${Math.max(canvasEl.scrollHeight, canvasEl.clientHeight)}px`;
   clone.style.overflow = "visible";
@@ -124,7 +138,7 @@ export async function captureDashboardArea(
     })
     .join("\n");
   const wrapper = document.createElement("div");
-  wrapper.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+  wrapper.className = "iris-shell studio";
   wrapper.style.width = `${rect.w}px`;
   wrapper.style.height = `${rect.h}px`;
   wrapper.style.overflow = "hidden";

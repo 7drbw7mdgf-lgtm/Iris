@@ -72,6 +72,29 @@ test("Iris UI workspace mounts, renders topbar, rails, and handles navigation cl
     const appBody = page.locator(".app-body");
     assert.equal(await appBody.isVisible(), true, "App body should be visible");
 
+    const button = name => page.getByRole("button", { name, exact: true }).first();
+    await button("Data").click();
+    await button("Load iris sample").click();
+    await button("Visualise").click();
+    const marks = page.locator(".scatterlayer path.point");
+    await marks.nth(47).waitFor({ state: "visible", timeout: 5000 });
+    assert.equal(await marks.count(), 48);
+    const point = await marks.nth(16).boundingBox();
+    await page.mouse.move(point.x + point.width / 2, point.y + point.height / 2);
+    await page.locator(".hoverlayer .hovertext").first().waitFor({ timeout: 5000 });
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.locator(".studio-selection button").filter({ hasText: "Row 17" }).click({ timeout: 5000 });
+    const selected = page.locator(".data-panel .selected-row").first();
+    await selected.waitFor({ timeout: 5000 });
+    assert.equal(await selected.innerText(), "17");
+    await button("Code").click();
+    const code = page.locator(".studio-code .cm-content").first();
+    await code.waitFor({ timeout: 5000 });
+    assert.match(await code.innerText(), /plotly|px\.scatter/i);
+    await button("Publish").click();
+    assert.match(await page.getByLabel("Figure caption").inputValue(), /48 rows/);
+
     // Verify zero unhandled browser errors
     assert.deepEqual(errors, [], `Encountered unexpected page errors: ${errors.join(", ")}`);
   } finally {

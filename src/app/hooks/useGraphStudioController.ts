@@ -29,6 +29,10 @@ import {
 } from "../scriptLoadUtils";
 
 export interface UseGraphStudioControllerProps {
+  graphStates: Record<string, GraphState>;
+  setGraphStates: Dispatch<SetStateAction<Record<string, GraphState>>>;
+  updateGraph: (id: string, update: Partial<GraphState>) => void;
+  activeGraph: GraphState;
   dataset: Dataset;
   activeGraphDataset: Dataset;
   dataStates: Record<string, Dataset>;
@@ -53,6 +57,7 @@ export interface UseGraphStudioControllerProps {
 
 export function useGraphStudioController(props: UseGraphStudioControllerProps) {
   const {
+    graphStates, setGraphStates, activeGraph, updateGraph,
     dataset,
     activeGraphDataset,
     dataStates,
@@ -74,32 +79,25 @@ export function useGraphStudioController(props: UseGraphStudioControllerProps) {
     notify,
   } = props;
 
-  const [graphStates, setGraphStates] = useState<Record<string, GraphState>>({
-    "graph-1": makeGraphState(dataset),
-  });
-
-  const [codeFigureLinking, setCodeFigureLinking] = useState(false);
+  const [codeFigureLinking, setCodeFigureLinking] = useState(true);
   const [linkedCodeFeature, setLinkedCodeFeature] = useState<string | null>(null);
-  const [componentEditScope, setComponentEditScope] = useState<ComponentEditScope>("series");
-
-  const activeGraph = graphStates[activeGraphId] ?? makeGraphState(dataset);
-
-  const updateGraph = (id: string, update: Partial<GraphState>) => {
-    setGraphStates((states) => {
-      const current = states[id] ?? makeGraphState(dataset);
-      return { ...states, [id]: { ...current, ...update } };
-    });
-  };
+  const [componentEditScope, setComponentEditScope] = useState<ComponentEditScope>("point");
 
   const patch = (p: Partial<PlotSpec>, id = activeGraphId) => {
     setGraphStates((states) => {
-      const current = states[id] ?? makeGraphState(dataset);
+      const current = states[id] ?? makeGraphState(activeGraphDataset);
+      const mappingChanged = (["xVar", "yVar", "groupVar", "graphType"] as const)
+        .some(key => key in p && p[key] !== current.spec[key]);
       return {
         ...states,
         [id]: {
           ...current,
-          spec: { ...current.spec, ...p },
-          mode: selectedPreviewMode(current.graphLibrary),
+          spec: { ...current.spec, ...p, ...(mappingChanged && { comparisons: [] }) },
+          mode: current.scriptBacked ? current.mode : "live",
+          ...(!current.scriptBacked && { ggplotImage: null, pythonImage: null }),
+          ...(mappingChanged && {
+            selectedComponent: null, componentColors: {},
+          }),
         },
       };
     });
@@ -108,7 +106,7 @@ export function useGraphStudioController(props: UseGraphStudioControllerProps) {
   useEffect(() => {
     const g = graphStates[activeGraphId];
     if (!g) return;
-    if (!g.loadedRScriptName && g.rCodeDirty) return;
+    if (g.rCodeDirty) return;
     if (g.loadedRScriptName && !g.rCode.includes(IRIS_R_SYNC_START)) return;
     const nextCode = g.loadedRScriptName
       ? syncRScriptWithVisualCode(g.rCode, generatedCode, g.loadedRScriptName)
@@ -116,13 +114,13 @@ export function useGraphStudioController(props: UseGraphStudioControllerProps) {
     if (g.rCode === nextCode) return;
     setGraphStates((states) => ({
       ...states,
-      [activeGraphId]: { ...g, rCode: nextCode, rCodeDirty: false },
+      [activeGraphId]: { ...states[activeGraphId], rCode: nextCode, rCodeDirty: false },
     }));
   }, [activeGraphId, generatedCode, graphStates]);
 
   useEffect(() => {
     const g = graphStates[activeGraphId];
-    if (!g?.loadedPythonScriptName) return;
+    if (!g?.loadedPythonScriptName || g.pythonCodeDirty) return;
     if (!g.pythonCodeOverride.includes(IRIS_PY_SYNC_START)) return;
     const nextCode = syncPythonScriptWithVisualCode(
       g.pythonCodeOverride,
@@ -132,29 +130,20 @@ export function useGraphStudioController(props: UseGraphStudioControllerProps) {
     if (g.pythonCodeOverride === nextCode) return;
     setGraphStates((states) => ({
       ...states,
-      [activeGraphId]: { ...g, pythonCodeOverride: nextCode, pythonCodeDirty: false },
+      [activeGraphId]: { ...states[activeGraphId], pythonCodeOverride: nextCode, pythonCodeDirty: false },
     }));
   }, [activeGraphId, generatedPythonCode, graphStates]);
 
   const portActiveGraphToLibrary = (library: GraphLibrary) => {
     const current = graphStates[activeGraphId] ?? activeGraph;
-    const targetMode = selectedPreviewMode(library);
+    const scriptBacked = library === "ggplot2"
+      ? Boolean(current.loadedRScriptName || current.rCodeDirty)
+      : Boolean(current.loadedPythonScriptName || current.pythonCodeDirty);
     const next: Partial<GraphState> = {
-      graphLibrary: library,
-      mode: targetMode,
-      ggplotImage: null,
-      pythonImage: null,
+      graphLibrary: library, scriptBacked,
+      mode: scriptBacked ? (library === "ggplot2" ? "ggplot" : "python") : "live",
+      ggplotImage: null, pythonImage: null,
     };
-    if (library === "ggplot2") {
-      const rLibraries = current.rLibraries || "";
-      next.rCode = generateR(
-        current.spec,
-        activeGraphDataset,
-        rLibraries.split(/[\s,]+/).filter(Boolean)
-      );
-      next.rCodeDirty = false;
-      next.loadedRScriptName = null;
-    }
     updateGraph(activeGraphId, next);
   };
 
@@ -166,7 +155,7 @@ export function useGraphStudioController(props: UseGraphStudioControllerProps) {
         : activeGraph.spec,
       loadedRScriptName: activeGraph.loadedRScriptName,
       rCode: code,
-      rCodeDirty: activeGraph.loadedRScriptName ? false : code !== generatedCode,
+      rCodeDirty: code !== generatedCode,
       graphLibrary: "ggplot2",
       scriptBacked: true,
       mode: "ggplot",
@@ -194,6 +183,7 @@ export function useGraphStudioController(props: UseGraphStudioControllerProps) {
   const resetRCode = () => {
     updateGraph(activeGraphId, {
       loadedRScriptName: null,
+      ...(activeGraph.graphLibrary === "ggplot2" && { scriptBacked: false, mode: "live" as const, ggplotImage: null }),
       rCode: generatedCode,
       rCodeDirty: false,
     });
@@ -202,6 +192,7 @@ export function useGraphStudioController(props: UseGraphStudioControllerProps) {
   const resetPythonCode = () => {
     updateGraph(activeGraphId, {
       loadedPythonScriptName: null,
+      ...(activeGraph.graphLibrary !== "ggplot2" && { scriptBacked: false, mode: "live" as const }),
       pythonCodeOverride: "",
       pythonCodeDirty: false,
       pythonImage: null,
@@ -233,7 +224,8 @@ export function useGraphStudioController(props: UseGraphStudioControllerProps) {
 
   const assignColumnToShelf = (col: string, shelf: "x" | "y" | "color") => {
     if (!activeGraphId) return;
-    const key = shelf === "x" ? "xVar" : shelf === "y" ? "yVar" : "colorVar";
+    const key = shelf === "x" ? "xVar" : shelf === "y" ? "yVar"
+      : activeGraphDataset.types[col] === "categorical" ? "groupVar" : "colorVar";
     patch({ [key]: col }, activeGraphId);
     notify(`Set ${shelf.toUpperCase()} shelf to ${col}`);
   };
